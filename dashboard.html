@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8" />
+  <title>Dashboard 3C Plus</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100vh;
+      font-family: Arial, sans-serif;
+      background: #f8f9fa;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      padding: 0 20px 0 20px;
+    }
+
+    h1 {
+      color: #111;
+      font-size: 42px;
+      margin-bottom: 15px;
+    }
+
+    #mensagemStatus {
+      font-weight: bold;
+      font-size: 22px;
+      margin-bottom: 20px;
+    }
+
+    .grid-cartoes {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 15px;
+      flex: 1;
+      margin-bottom: 10px;
+    }
+
+    .cartao {
+      background: #fff;
+      padding: 12px;
+      border-radius: 10px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+      height: 90px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      font-size: 22px;
+    }
+
+    .cartao-largo {
+      grid-column: span 2;
+    }
+
+    .cartao strong {
+      font-size: 25px;
+    }
+
+    .cartao div {
+      font-size: 23px;
+      font-weight: bold;
+      margin-top: 4px;
+    }
+
+    .grafico-container {
+      background: #fff;
+      padding: 20px;
+      border-radius: 10px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .grafico-container h2 {
+      font-size: 30px;
+      margin-bottom: 10px;
+    }
+
+    canvas {
+      flex: 1;
+      width: 100% !important;
+      height: 100% !important;
+    }
+    .graficos-wrapper {
+      display: flex;
+      gap: 20px;
+      max-height: 400px;
+      height: 100%;
+      margin-top: 10px;
+    }
+
+
+    .cor-verde  { background: #d1e7dd; }
+    .cor-azul   { background: #cff4fc; }
+    .cor-laranja{ background: #fce5cd; }
+    .cor-rosa   { background: #f8d7da; }
+    .cor-cinza  { background: #e2e3e5; }
+
+    /* Botão para página de período anterior */
+    #btnAnterior {
+      position: fixed;
+      top: 15px;
+      right: 25px;
+      background: #0d6efd;
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-weight: bold;
+      text-decoration: none;
+      box-shadow: 0 2px 6px rgba(0,0,0,.25);
+    }
+
+    #btnAnterior:hover {
+      background: #084298;
+    }
+  </style>
+</head>
+<body>
+  <!-- Botão para visualizar período anterior -->
+  <a href="/previous" id="btnAnterior">← Período anterior</a>
+
+  <!--<h1>Dashboard de Ligações - 3C Plus</h1>-->
+  <div id="mensagemStatus">Carregando...</div>
+  
+  <div class="grid-cartoes">
+    <div class="cartao cor-cinza"><strong>📅 Ligações hoje</strong><div id="statusHoje">-</div></div>
+    <div class="cartao cor-cinza"><strong>📆 Ligações na semana</strong><div id="statusSemana">-</div></div>
+    <div class="cartao cor-cinza"><strong>📞 Agente top hoje</strong><div id="statusAgenteTop">-</div></div>
+    <div class="cartao cor-cinza"><strong>📈 Total ligações mês</strong><div id="statusTotal">-</div></div>
+    <div class="cartao cor-verde"><strong>📞 Vendas na semana</strong><div id="vendasSemana">-</div></div>
+    <div class="cartao cor-azul"><strong>📞 Total de vendas no mês</strong><div id="vendasTotal">-</div></div>
+    <div class="cartao cor-laranja"><strong>👑 Venda semana(agente)</strong><div id="agenteVendasSemana">-</div></div>
+    <div class="cartao cor-rosa"><strong>👑 Vendas no mês(agente)</strong><div id="agenteVendasTotal">-</div></div>
+    <div class="cartao cor-cinza cartao-largo"><strong>🗣️ Agente top mês (tempo)</strong><div id="agenteTempoMes">-</div></div>
+    <div class="cartao cor-cinza cartao-largo"><strong>🗣️ Agente top semana (tempo)</strong><div id="agenteTempoSemana">-</div></div>
+  </div>
+
+  <div class="graficos-wrapper">
+
+    <div class="grafico-container" style="flex: 1;">
+      <h2>Top 5 Agentes - Vendas no Mês</h2>
+      <canvas id="graficoAgentes"></canvas>
+    </div>
+    <div class="grafico-container" style="flex: 1;">
+      <h2>Top 5 Agentes - Ligações na Semana</h2>
+      <canvas id="graficoSemana"></canvas>
+    </div>
+  </div>
+
+  <script>
+    let chartAgentes = null;
+    let chartSemana = null;
+
+    async function pegarDados() {
+      const msg = document.getElementById("mensagemStatus");
+      msg.style.color = "black";
+      msg.textContent = "⏳ Buscando dados da API...";
+      try {
+        const resp = await fetch("/api/pegar");
+        const json = await resp.json();
+        msg.style.color = json.status === "ok" ? "green" : "red";
+        msg.textContent = json.status === "ok"
+          ? "📊 Dados atualizados na tela."
+          : "⚠️ Erro ao buscar dados: " + (json.erro || "erro desconhecido");
+      } catch (e) {
+        msg.style.color = "red";
+        msg.textContent = "❌ Erro na requisição.";
+        console.error(e);
+      }
+    }
+
+    async function carregarResumo() {
+      try {
+        const resp   = await fetch("/api/resumo");
+        const resumo = await resp.json();
+    
+        /* cartões que já existiam … */
+        document.getElementById("statusHoje").textContent         = resumo.contagem_hoje        ?? '-';
+        document.getElementById("statusSemana").textContent       = resumo.contagem_semana      ?? '-';
+        document.getElementById("statusAgenteTop").textContent    = `${resumo.agente_top_hoje} (${resumo.ligacoes_top_hoje})`;
+        document.getElementById("statusTotal").textContent        = resumo.contagem_total       ?? '-';
+        document.getElementById("vendasSemana").textContent       = resumo.qualificacao_semana  ?? '-';
+        document.getElementById("vendasTotal").textContent        = resumo.qualificacao_total   ?? '-';
+        document.getElementById("agenteVendasSemana").textContent = `${resumo.agente_venda_semana} (${resumo.vendas_semana_agente})`;
+        document.getElementById("agenteVendasTotal").textContent  = `${resumo.agente_venda_total} (${resumo.vendas_total_agente})`;
+    
+        /* 👇🏽 NOVO – tempos de fala */
+        document.getElementById("agenteTempoMes").textContent     =
+          `${resumo.agente_tempo_mes} (${resumo.tempo_ttl_mes})`;
+        document.getElementById("agenteTempoSemana").textContent  =
+          `${resumo.agente_tempo_semana} (${resumo.tempo_ttl_semana})`;
+    
+        document.getElementById("mensagemStatus").textContent = "📊 Dados atualizados na tela.";
+        document.getElementById("mensagemStatus").style.color = "green";
+      } catch (e) {
+        console.error("Erro ao carregar resumo:", e);
+        document.getElementById("mensagemStatus").textContent = "❌ Falha ao atualizar os dados na tela.";
+        document.getElementById("mensagemStatus").style.color = "red";
+      }
+    }
+    
+
+    async function carregarDados() {
+      if (chartAgentes) chartAgentes.destroy();
+      if (chartSemana) chartSemana.destroy();
+
+      try {
+        const resp = await fetch("/api/graficos");
+        const dados = await resp.json();
+
+        const nomesVendas = dados.top_vendas.map(i => i[0].split(" ")[0]);
+        const vendas = dados.top_vendas.map(i => i[1]);
+
+        const nomesSemana = dados.top_ligacoes_semana.map(i => i[0].split(" ")[0]);
+        const ligacoesSemana = dados.top_ligacoes_semana.map(i => i[1]);
+
+        const cores = [
+          'rgba(173, 216, 230, 0.9)', // azul claro
+          'rgba(75, 192, 75, 0.9)',   // verde
+          'rgba(255, 206, 86, 0.9)',  // amarelo
+          'rgba(0, 123, 255, 0.9)',   // azul escuro
+          'rgba(153, 102, 255, 0.9)'  // roxo
+        ];  
+
+        const datalabelsConfig = {
+          anchor: 'end',
+          align: 'end',
+          backgroundColor: '#ffffff',
+          borderRadius: 6,
+          borderWidth: 1,
+          borderColor: '#ccc',
+          padding: {
+            top: 6,
+            bottom: 6,
+            left: 10,
+            right: 10
+          },
+          color: '#000',
+          font: {
+            weight: 'bold',
+            size: 18
+          },
+          formatter: value => value,
+          shadowBlur: 4,
+          shadowColor: "rgba(0, 0, 0, 0.2)"
+        };
+        
+
+        const optionsBase = {
+          responsive: true,
+          maintainAspectRatio: false,
+          layout: {
+            padding: {
+              top: 30,
+              bottom: 50  // agora também espaço para nomes longos no eixo X2
+            }
+          },
+          plugins: {
+            legend: { display: false },
+            datalabels: {
+              anchor: 'end',
+              align: 'end',
+              backgroundColor: '#fff9c4',  // amarelo claro (material yellow 100)
+
+              borderRadius: 6,
+              borderWidth: 1,
+              borderColor: '#ccc',
+              padding: {
+                top: 6,
+                bottom: 6,
+                left: 10,
+                right: 10
+              },
+              color: '#000',
+              font: {
+                weight: 'bold',
+                size: 18
+              },
+              formatter: value => value
+            }
+          },
+          scales: {
+            x: {
+              ticks: {
+                font: { size: 20 },
+                maxRotation: 10,
+                minRotation: 10,
+                padding: 10
+              },
+              grid: { display: false }
+            },
+            y: {
+              beginAtZero: true,
+              ticks: { font: { size: 16 } },
+              grid: { display: false }
+            }
+          }
+        };
+        
+
+        chartAgentes = new Chart(document.getElementById("graficoAgentes").getContext("2d"), {
+          type: "bar",
+          data: {
+            labels: nomesVendas,
+            datasets: [{
+              label: "Vendas",
+              data: vendas,
+              backgroundColor: cores.slice(0, vendas.length)
+            }]
+          },
+          options: optionsBase,
+          plugins: [ChartDataLabels]
+        });
+
+        chartSemana = new Chart(document.getElementById("graficoSemana").getContext("2d"), {
+          type: "bar",
+          data: {
+            labels: nomesSemana,
+            datasets: [{
+              label: "Ligações",
+              data: ligacoesSemana,
+              backgroundColor: cores.slice(0, ligacoesSemana.length)
+            }]
+          },
+          options: optionsBase,
+          plugins: [ChartDataLabels]
+        });
+
+      } catch (e) {
+        console.error("Erro ao carregar dados dos gráficos:", e);
+      }
+    }
+
+    function atualizarTudo() {
+      carregarResumo();
+      carregarDados();
+    }
+
+    function esperar(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    async function iniciarAtualizacaoAutomatica() {
+      await esperar(5000);
+      while (true) {
+        await pegarDados();
+        let tentativas = 0;
+        while (tentativas < 30) {
+          const msg = document.getElementById("mensagemStatus").textContent;
+          if (msg.includes("Dados atualizados na tela.")) break;
+          await esperar(1000);
+          tentativas++;
+        }
+        await esperar(15000);
+        atualizarTudo();
+        await esperar(60000);
+      }
+    }
+
+    iniciarAtualizacaoAutomatica();
+  </script>
+</body>
+</html>
